@@ -1,0 +1,3 @@
+/dictionaries/*.json
+/dictionaries/*.csv
+*.log
