@@ -11,12 +11,15 @@ mode. English is the default; select a language manually in OpenKore.
 | --- | --- |
 | **Translates** | Names, NPC dialogue, menu choices and other recognized localized strings |
 | **Languages** | `en` English · `pt` Portuguese · `es` Spanish |
-| **Server profiles** | `ROza` and `ZeroAmericas` |
+| **Server type** | `ROza` (planned); `ZeroAmericas` is supported for compatibility |
 | **X-Kore** | No client connection is required by the plugin |
 
 ## Requirements
 
-- An OpenKore installation with a working Zero Americas server profile.
+- An OpenKore installation with a working Zero Americas server profile. The
+  planned public profile will use the name `ROza`; this plugin does not supply
+  that profile. The earlier `ZeroAmericas` server type remains supported for
+  compatibility with existing setups.
 - Perl with `JSON::PP`, `MIME::Base64` and `Encode` available.
 - The localization CSV assets from your own installed Zero Americas client.
   Client data and generated dictionaries are not distributed here.
@@ -55,20 +58,26 @@ mode. English is the default; select a language manually in OpenKore.
    `zeroAmericasTranslationFile` integrations in LATAMTranslate so both
    plugins do not translate the same strings.
 
-5. Optionally set the language in `control/config.txt`:
+5. Copy `ROzaTranslator.example.ini` to `ROzaTranslator.ini` in the plugin
+   directory, then choose a language:
 
-   ```text
-   rozaTranslatorLanguage en
+   ```ini
+   [translator]
+   language = en
+   dictionary_directory = dictionaries
    ```
 
-   Choose `en`, `pt` or `es`. An optional `rozaTranslatorDirectory` setting
-   points to another directory containing the JSON files. The previous
-   `rozaTranslateLanguage` and `rozaTranslateDirectory` settings are still
-   recognized when the corresponding new setting is absent.
+   Choose `en`, `pt` or `es`. `dictionary_directory` can be an absolute path
+   or a path relative to the plugin directory. Without an INI file, the plugin
+   defaults to English and the `dictionaries` directory. If migrating from a
+   previous version, move the language and dictionary directory from
+   `control/config.txt` to this INI file; the old options are no longer read.
 
 6. Start OpenKore, or load it in an existing session with
-   `plugin load ROzaTranslator`. After changing a setting, restart OpenKore to
-   refresh names already held in memory.
+   `plugin load ROzaTranslator`. Apply INI changes with
+   `plugin reload ROzaTranslator`. Previously translated actor names may
+   retain the earlier language until they are observed again or OpenKore is
+   restarted.
 
 ## Behavior and limits
 

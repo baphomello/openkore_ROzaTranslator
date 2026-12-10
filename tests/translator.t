@@ -8,6 +8,7 @@ use lib "$ENV{OPENKORE_ROOT}/src", "$ENV{OPENKORE_ROOT}/src/deps";
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Copy qw(copy);
+use File::Path qw(make_path);
 use JSON::PP ();
 use I18N qw(bytesToString);
 use Globals;
@@ -16,8 +17,16 @@ use Actor;
 
 my $dir = tempdir(CLEANUP => 1);
 copy("$RealBin/../ROzaTranslator.pl", "$dir/ROzaTranslator.pl") or die $!;
+make_path("$dir/dictionaries");
+sub write_settings {
+	my ($language, $directory) = @_;
+	open my $fh, '>:raw', "$dir/ROzaTranslator.ini" or die $!;
+	print {$fh} "[translator]\nlanguage = $language\n";
+	print {$fh} "dictionary_directory = $directory\n" if defined $directory;
+	close $fh;
+}
 for my $pair ([en => 'Save Service'], [pt => 'Serviço de Salvar'], [es => 'Servicio de Guardar']) {
-	open my $fh, '>:raw', "$dir/$pair->[0].json" or die $!;
+	open my $fh, '>:raw', "$dir/dictionaries/$pair->[0].json" or die $!;
 	print {$fh} JSON::PP->new->utf8->encode({option => $pair->[1], actor => 'Kafra Employee', fmt => 'Hello {0}', part => 'Poring'});
 	close $fh;
 }
@@ -37,11 +46,12 @@ $Globals::npcsList = [$existing];
 $Globals::config{master} = 'Synthetic Zero';
 $Globals::masterServers{'Synthetic Zero'} = {serverType => 'ROza'};
 $Globals::masterServer = {serverEncoding => 'Western'};
-$Globals::config{rozaTranslatorDirectory} = $dir;
+$Globals::config{rozaTranslatorLanguage} = 'pt';
 Plugins::load("$dir/ROzaTranslator.pl");
 is($existing->name, 'Kafra Employee', 'loading translates NPCs already present in memory');
 is(actor_name($actor), 'Kafra Employee', 'actor names use the English default');
 is(bytesToString($option), 'Save Service', 'NPC text can use the English default');
+delete $Globals::config{rozaTranslatorLanguage};
 is(bytesToString("Before $option after"), 'Before Save Service after', 'tokens embedded in text are translated');
 is(bytesToString("\x1cmissing\x1c"), "\x1cmissing\x1c", 'unknown tokens are preserved');
 is(bytesToString('A literal name'), 'A literal name', 'ordinary text is preserved');
@@ -58,30 +68,31 @@ my @reload_warnings;
 	Plugins::reload('ROzaTranslator');
 }
 ok(!grep(/Subroutine .* redefined/, @reload_warnings), 'reloading does not warn about redefined subroutines');
+write_settings('pt');
+Plugins::reload('ROzaTranslator');
+is(bytesToString($option), 'Serviço de Salvar', 'reloading reads updated plugin INI');
 for my $case ([pt => 'Serviço de Salvar'], [es => 'Servicio de Guardar'], [en => 'Save Service']) {
-	$Globals::config{rozaTranslatorLanguage} = $case->[0];
+	write_settings($case->[0]);
 	Plugins::callHook('start3');
 	is(bytesToString($option), $case->[1], "$case->[0] locale uses its own dictionary");
 }
-delete $Globals::config{rozaTranslatorLanguage};
-$Globals::config{rozaTranslateLanguage} = 'pt';
+write_settings('pt', 'dictionaries');
 Plugins::callHook('start3');
-is(bytesToString($option), 'Serviço de Salvar', 'previous language setting remains compatible');
-$Globals::config{rozaTranslatorLanguage} = 'es';
+is(bytesToString($option), 'Serviço de Salvar', 'relative dictionary path is resolved from plugin folder');
+write_settings('es', "$dir/dictionaries");
 Plugins::callHook('start3');
-is(bytesToString($option), 'Servicio de Guardar', 'new setting takes precedence over previous setting');
-$Globals::config{rozaTranslatorLanguage} = 'invalid';
+is(bytesToString($option), 'Servicio de Guardar', 'absolute dictionary path is supported');
+write_settings('invalid');
 Plugins::callHook('start3');
 is(bytesToString($option), 'Save Service', 'invalid locale falls back to English');
-$Globals::config{rozaTranslatorLanguage} = 'pt';
-$Globals::config{rozaTranslatorDirectory} = "$dir/missing";
+write_settings('pt', 'missing');
 Plugins::callHook('start3');
 is(bytesToString($option), $option, 'missing dictionary never reuses the previous locale');
-$Globals::config{rozaTranslatorDirectory} = $dir;
+write_settings('pt');
 $Globals::masterServers{'Synthetic Zero'} = {serverType => 'ZeroAmericas'};
 Plugins::callHook('start3');
 is(bytesToString($option), 'Serviço de Salvar', 'legacy ZeroAmericas profile is supported');
-open my $broken, '>:raw', "$dir/pt.json" or die $!;
+open my $broken, '>:raw', "$dir/dictionaries/pt.json" or die $!;
 print {$broken} '{invalid';
 close $broken;
 Plugins::callHook('start3');

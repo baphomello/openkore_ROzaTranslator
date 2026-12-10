@@ -5,6 +5,7 @@ use warnings;
 no warnings 'redefine';
 use Globals;
 use Plugins;
+use File::Spec;
 use JSON::PP ();
 use Log qw(message warning);
 
@@ -23,12 +24,14 @@ sub load {
 	my $master = $masterServers{$config{master}};
 	return unless $master && ($master->{serverType} || '') =~ /\A(?:ROza|ZeroAmericas)\z/;
 
-	my $lang = lc((exists $config{rozaTranslatorLanguage} ? $config{rozaTranslatorLanguage} : $config{rozaTranslateLanguage}) || 'en');
+	my $options = read_options();
+	my $lang = lc($options->{language} || 'en');
 	if ($lang !~ /\A(?:en|pt|es)\z/) {
 		warning "[ROzaTranslator] Unknown language; using English.\n";
 		$lang = 'en';
 	}
-	my $dir = (exists $config{rozaTranslatorDirectory} ? $config{rozaTranslatorDirectory} : $config{rozaTranslateDirectory}) || "$plugin_path/dictionaries";
+	my $dir = $options->{dictionary_directory} || 'dictionaries';
+	$dir = File::Spec->catdir($plugin_path, $dir) unless File::Spec->file_name_is_absolute($dir);
 	my $file = "$dir/$lang.json";
 	unless (open my $fh, '<:raw', $file) {
 		warning "[ROzaTranslator] Cannot read dictionary for $lang; leaving tokens unchanged.\n";
@@ -57,6 +60,34 @@ sub load {
 		}
 	}
 	message '[ROzaTranslator] Loaded '.scalar(keys %strings)." translations ($lang).\n", 'system';
+}
+
+sub read_options {
+	my %options;
+	my $path = File::Spec->catfile($plugin_path, 'ROzaTranslator.ini');
+	return \%options unless -e $path;
+	unless (open my $fh, '<:encoding(UTF-8)', $path) {
+		warning "[ROzaTranslator] Cannot read ROzaTranslator.ini; using defaults.\n";
+		return \%options;
+	} else {
+		my $active = 1;
+		while (my $line = <$fh>) {
+			$line =~ s/^\x{FEFF}// if $. == 1;
+			next if $line =~ /^\s*(?:#|;|$)/;
+			if ($line =~ /^\s*\[([^]]+)\]\s*$/) {
+				$active = lc($1) eq 'translator';
+				next;
+			}
+			next unless $active;
+			if ($line =~ /^\s*(language|dictionary_directory)\s*=\s*(.*?)\s*$/) {
+				$options{$1} = $2;
+			} else {
+				warning "[ROzaTranslator] Ignoring unrecognized configuration line.\n";
+			}
+		}
+		close $fh;
+	}
+	return \%options;
 }
 
 sub translate_text {
