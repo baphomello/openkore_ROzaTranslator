@@ -14,6 +14,9 @@ use I18N qw(bytesToString);
 use Globals;
 use Plugins;
 use Actor;
+use Actor::You;
+use Actor::Item;
+use Misc ();
 
 my $dir = tempdir(CLEANUP => 1);
 copy("$RealBin/../ROzaTranslator.pl", "$dir/ROzaTranslator.pl") or die $!;
@@ -30,6 +33,13 @@ for my $pair ([en => 'Save Service'], [pt => 'Serviço de Salvar'], [es => 'Serv
 	print {$fh} JSON::PP->new->utf8->encode({option => $pair->[1], actor => 'Kafra Employee', fmt => 'Hello {0}', part => 'Poring'});
 	close $fh;
 }
+for my $pair ([en => 'Cotton Shirt'], [pt => 'Camisa de Algodão'], [es => 'Camisa de Algodón']) {
+	open my $fh, '>:raw', "$dir/dictionaries/items-$pair->[0].json" or die $!;
+	print {$fh} JSON::PP->new->utf8->encode({2301 => $pair->[1]});
+	close $fh;
+}
+$Globals::items_lut{2301} = 'original armor';
+$Globals::items_lut{9999} = 'unrelated item';
 sub actor_name {
 	my ($name) = @_;
 	my $actor = Actor->new('NPC');
@@ -39,6 +49,19 @@ sub actor_name {
 }
 my $actor = "\x1cactor\x1c";
 my $option = "\x1coption\x1c";
+my @startup_warnings;
+{
+	local $SIG{__WARN__} = sub { push @startup_warnings, @_ };
+	delete $Globals::config{master};
+	Plugins::load("$dir/ROzaTranslator.pl");
+	$Globals::config{master} = 'Startup Zero';
+	$Globals::masterServers{'Startup Zero'} = {serverType => 'ROza'};
+	$Globals::masterServer = {serverEncoding => 'Western'};
+	Plugins::callHook('start3');
+	is(bytesToString($option), 'Save Service', 'startup hook loads translations after server configuration becomes available');
+	Plugins::unload('ROzaTranslator');
+}
+ok(!grep(/uninitialized.*master/i, @startup_warnings), 'loading before server configuration does not warn');
 my $existing = Actor->new('NPC');
 $existing->{ID} = pack('V', 8);
 $existing->setName($actor);
@@ -46,8 +69,19 @@ $Globals::npcsList = [$existing];
 $Globals::config{master} = 'Synthetic Zero';
 $Globals::masterServers{'Synthetic Zero'} = {serverType => 'ROza'};
 $Globals::masterServer = {serverEncoding => 'Western'};
+$Globals::char = Actor::You->new();
+my $inventory_item = Actor::Item->new('original armor');
+$inventory_item->{ID} = pack('v', 2);
+$inventory_item->{nameID} = 2301;
+$inventory_item->{cards} = "\0" x 8;
+$inventory_item->{name} = 'original armor';
+$Globals::char->inventory->add($inventory_item);
 $Globals::config{rozaTranslatorLanguage} = 'pt';
 Plugins::load("$dir/ROzaTranslator.pl");
+is($Globals::items_lut{2301}, 'Cotton Shirt', 'loading overlays the English item name');
+is($inventory_item->{name}, 'Cotton Shirt', 'existing inventory item name is refreshed');
+ok($Globals::char->inventory->getByName('Cotton Shirt'), 'inventory lookup tracks the refreshed item name');
+is($Globals::items_lut{9999}, 'unrelated item', 'items absent from the dictionary remain unchanged');
 is($existing->name, 'Kafra Employee', 'loading translates NPCs already present in memory');
 is(actor_name($actor), 'Kafra Employee', 'actor names use the English default');
 is(bytesToString($option), 'Save Service', 'NPC text can use the English default');
@@ -71,6 +105,8 @@ ok(!grep(/Subroutine .* redefined/, @reload_warnings), 'reloading does not warn 
 write_settings('pt');
 Plugins::reload('ROzaTranslator');
 is(bytesToString($option), 'Serviço de Salvar', 'reloading reads updated plugin INI');
+is($Globals::items_lut{2301}, 'Camisa de Algodão', 'reloading updates item names for the chosen language');
+is($inventory_item->{name}, 'Camisa de Algodão', 'reloading refreshes the existing inventory item');
 for my $case ([pt => 'Serviço de Salvar'], [es => 'Servicio de Guardar'], [en => 'Save Service']) {
 	write_settings($case->[0]);
 	Plugins::callHook('start3');
@@ -99,8 +135,15 @@ Plugins::callHook('start3');
 is(bytesToString($option), $option, 'invalid JSON cannot retain translations from the prior load');
 $Globals::masterServers{'Synthetic Zero'} = {serverType => 'ROla'};
 Plugins::callHook('start3');
+is($Globals::items_lut{2301}, 'original armor', 'changing server restores the original item table');
+is($inventory_item->{name}, 'original armor', 'changing server restores the cached inventory name');
 is(bytesToString($option), $option, 'other server profiles are untouched');
 is(actor_name($actor), $actor, 'other server actor names are untouched');
+$Globals::masterServers{'Synthetic Zero'} = {serverType => 'ROza'};
+write_settings('en');
+Plugins::callHook('start3');
+$Globals::items_lut{2301} = 'changed by another component';
 Plugins::unload('ROzaTranslator');
+is($Globals::items_lut{2301}, 'changed by another component', 'unload preserves a later external item-table change');
 ok(!Plugins::hasHook('bytesToString'), 'unloading removes the conversion hook');
 done_testing();

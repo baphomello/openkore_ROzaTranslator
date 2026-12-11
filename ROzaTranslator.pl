@@ -7,10 +7,11 @@ use Globals;
 use Plugins;
 use File::Spec;
 use JSON::PP ();
+use Misc ();
 use Log qw(message warning);
 
 my $plugin_path = $Plugins::current_plugin_folder;
-my ($active_hooks, %strings);
+my ($active_hooks, %strings, %original_items, %applied_items);
 my $token_pattern = qr{\x1c([^\x1c]*(?:\x1c[^\x1c]*\x1c[^\x1c]*)*)\x1c};
 
 Plugins::register('ROzaTranslator', 'Translate Zero Americas localized strings.', \&unload);
@@ -21,6 +22,8 @@ sub load {
 	Plugins::delHooks($active_hooks) if $active_hooks;
 	undef $active_hooks;
 	%strings = ();
+	restore_items();
+	return unless defined $config{master} && length $config{master};
 	my $master = $masterServers{$config{master}};
 	return unless $master && ($master->{serverType} || '') =~ /\A(?:ROza|ZeroAmericas)\z/;
 
@@ -46,6 +49,7 @@ sub load {
 		}
 		%strings = map { $_ => $data->{$_} } grep { defined($data->{$_}) && !ref($data->{$_}) && length($data->{$_}) } keys %$data;
 	}
+	load_items("$dir/items-$lang.json", $lang);
 	$active_hooks = Plugins::addHooks(
 		['actor_setName', \&set_name, undef],
 		['bytesToString', \&translate_bytes, undef],
@@ -60,6 +64,59 @@ sub load {
 		}
 	}
 	message '[ROzaTranslator] Loaded '.scalar(keys %strings)." translations ($lang).\n", 'system';
+}
+
+sub load_items {
+	my ($file, $lang) = @_;
+	return unless -e $file;
+	unless (open my $fh, '<:raw', $file) {
+		warning "[ROzaTranslator] Cannot read item dictionary for $lang; leaving item names unchanged.\n";
+		return;
+	} else {
+		local $/;
+		my $data = eval { JSON::PP->new->utf8->decode(<$fh>) };
+		close $fh;
+		unless (ref($data) eq 'HASH') {
+			warning "[ROzaTranslator] Invalid item dictionary for $lang; leaving item names unchanged.\n";
+			return;
+		}
+		for my $id (keys %$data) {
+			next unless $id =~ /\A[1-9][0-9]*\z/ && defined($data->{$id}) && !ref($data->{$id}) && length($data->{$id});
+			$original_items{$id} = [exists($items_lut{$id}), $items_lut{$id}];
+			$items_lut{$id} = $data->{$id};
+			$applied_items{$id} = $data->{$id};
+		}
+		refresh_items(\%applied_items);
+		message '[ROzaTranslator] Loaded '.scalar(keys %applied_items)." item names ($lang).\n", 'system';
+	}
+}
+
+sub restore_items {
+	my %changed;
+	for my $id (keys %applied_items) {
+		next unless exists($items_lut{$id}) && defined($items_lut{$id}) && $items_lut{$id} eq $applied_items{$id};
+		if ($original_items{$id}[0]) { $items_lut{$id} = $original_items{$id}[1] }
+		else { delete $items_lut{$id} }
+		$changed{$id} = 1;
+	}
+	%original_items = ();
+	%applied_items = ();
+	refresh_items(\%changed);
+}
+
+sub refresh_items {
+	my ($changed) = @_;
+	return unless $char && $masterServer;
+	for my $method (qw(inventory cart storage)) {
+		next unless $char->can($method);
+		my $list = $char->$method();
+		next unless $list;
+		for my $item (@$list) {
+			next unless $item && $item->can('setName') && defined($item->{nameID}) && exists($changed->{$item->{nameID}});
+			next unless defined($item->{cards}) && length($item->{cards}) >= ($masterServer->{itemListType} ? 16 : 8);
+			$item->setName(Misc::itemName($item));
+		}
+	}
 }
 
 sub read_options {
@@ -137,6 +194,7 @@ sub unload {
 	Plugins::delHooks($hooks) if $hooks;
 	Plugins::delHooks($active_hooks) if $active_hooks;
 	%strings = ();
+	restore_items();
 }
 
 1;

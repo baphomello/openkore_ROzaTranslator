@@ -9,7 +9,7 @@ mode. English is the default; select a language manually in OpenKore.
 
 | | |
 | --- | --- |
-| **Translates** | Names, NPC dialogue, menu choices and other recognized localized strings |
+| **Translates** | Names, NPC dialogue, menu choices, item names and other recognized localized strings |
 | **Languages** | `en` English · `pt` Portuguese · `es` Spanish |
 | **Server type** | `ROza` (planned); `ZeroAmericas` is supported for compatibility |
 | **X-Kore** | No client connection is required by the plugin |
@@ -79,12 +79,36 @@ mode. English is the default; select a language manually in OpenKore.
    retain the earlier language until they are observed again or OpenKore is
    restarted.
 
+### Item names
+
+Item names use optional dictionaries separate from the text dictionaries.
+Generate them from your own client's local `System` item tables using a tool
+that exports the `grfctl items` JSON catalog format; this plugin does not bundle
+that exporter or the client's data. For example, in a shell with `grfctl` on
+`PATH`, export the English catalog using the installed client's directory:
+
+```sh
+grfctl --client CLIENT_DIRECTORY items --version CLIENT_VERSION --locale en --table System/itemInfo_data.lub --table System/itemInfo_strings.lub --table System/iteminfo_enUS.lub --table System/iteminfo_f.lub > items-en-catalog.json
+perl plugins/ROzaTranslator/tools/roza-item-dictionary.pl --lang en --input items-en-catalog.json --output plugins/ROzaTranslator/dictionaries/items-en.json
+```
+
+Use the appropriate shell redirection to preserve the export's UTF-8 bytes.
+Repeat with `--locale pt`, `iteminfo_ptBR.lub`, `--lang pt` and
+`items-pt.json`, and with `--locale es`, `iteminfo_es419.lub`, `--lang es`
+and `items-es.json`. The generator refuses to overwrite an existing output.
+Reload the plugin to apply an available item dictionary for the selected
+language. Names unavailable in the dictionary retain the OpenKore table value.
+
 ## Behavior and limits
 
 Recognized keys are replaced after OpenKore decodes server text. Unknown keys
 are left unchanged, as are ordinary names and messages without keys. A missing
 or invalid dictionary disables translation until the file is fixed and the
 plugin is reloaded. An unknown language setting selects English.
+Item dictionaries replace matching entries in OpenKore's item name table while
+the plugin is active. Existing inventory, cart and storage items are refreshed
+when sufficient item data is available. Removing the plugin restores entries
+that have not since been changed by another component.
 
 The game has different translation coverage for each language; a key available
 in English may be missing in Portuguese or Spanish. The plugin does not detect
@@ -103,6 +127,7 @@ Point `OPENKORE_ROOT` at the OpenKore installation and run:
 $env:OPENKORE_ROOT = 'C:\OpenKore'
 perl tests/translator.t
 perl tests/dictionary.t
+perl tests/item-dictionary.t
 ```
 
 The tests use synthetic strings and temporary files. They do not need a live
