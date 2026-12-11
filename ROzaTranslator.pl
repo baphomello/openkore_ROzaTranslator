@@ -6,7 +6,7 @@ no warnings 'redefine';
 use Globals;
 use Plugins;
 use File::Spec;
-use JSON::PP ();
+use JSON::Tiny ();
 use Misc ();
 use Log qw(message warning);
 
@@ -17,6 +17,15 @@ my $token_pattern = qr{\x1c([^\x1c]*(?:\x1c[^\x1c]*\x1c[^\x1c]*)*)\x1c};
 Plugins::register('ROzaTranslator', 'Translate Zero Americas localized strings.', \&unload);
 my $hooks = Plugins::addHooks(['start3', \&load, undef]);
 load();
+
+# JSON::Tiny ships in OpenKore's src/deps; JSON::PP is missing from some of its
+# runtimes. Returns the decoded data, or undef when the file is not valid JSON.
+sub read_json {
+	my ($fh) = @_;
+	local $/;
+	my $bytes = <$fh>;
+	return eval { JSON::Tiny::decode_json(defined $bytes ? $bytes : '') };
+}
 
 sub load {
 	Plugins::delHooks($active_hooks) if $active_hooks;
@@ -40,8 +49,7 @@ sub load {
 		warning "[ROzaTranslator] Cannot read dictionary for $lang; leaving tokens unchanged.\n";
 		return;
 	} else {
-		local $/;
-		my $data = eval { JSON::PP->new->utf8->decode(<$fh>) };
+		my $data = read_json($fh);
 		close $fh;
 		unless (ref($data) eq 'HASH') {
 			warning "[ROzaTranslator] Invalid dictionary for $lang; leaving tokens unchanged.\n";
@@ -73,8 +81,7 @@ sub load_items {
 		warning "[ROzaTranslator] Cannot read item dictionary for $lang; leaving item names unchanged.\n";
 		return;
 	} else {
-		local $/;
-		my $data = eval { JSON::PP->new->utf8->decode(<$fh>) };
+		my $data = read_json($fh);
 		close $fh;
 		unless (ref($data) eq 'HASH') {
 			warning "[ROzaTranslator] Invalid item dictionary for $lang; leaving item names unchanged.\n";

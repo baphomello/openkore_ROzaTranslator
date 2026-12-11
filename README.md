@@ -20,7 +20,10 @@ mode. English is the default; select a language manually in OpenKore.
   planned public profile will use the name `ROza`; this plugin does not supply
   that profile. The earlier `ZeroAmericas` server type remains supported for
   compatibility with existing setups.
-- Perl with `JSON::PP`, `MIME::Base64` and `Encode` available.
+- `MIME::Base64` and `Encode`, which OpenKore's runtime provides. The plugin reads
+  its dictionaries with the `JSON::Tiny` that ships in OpenKore's `src/deps`, so
+  it needs no other JSON module. The generator scripts under `tools/` run with an
+  ordinary Perl and need `JSON::PP`, which Perl includes from version 5.14.
 - The localization CSV assets from your own installed Zero Americas client.
   Client data and generated dictionaries are not distributed here.
 

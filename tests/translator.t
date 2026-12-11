@@ -5,11 +5,14 @@ use utf8;
 use FindBin qw($RealBin);
 BEGIN { die "Set OPENKORE_ROOT to the OpenKore installation\n" unless $ENV{OPENKORE_ROOT}; }
 use lib "$ENV{OPENKORE_ROOT}/src", "$ENV{OPENKORE_ROOT}/src/deps";
+# Some OpenKore runtimes have no JSON::PP. The plugin must load without it, so
+# any attempt to load it fails here instead of passing on a developer machine.
+BEGIN { unshift @INC, sub { die "JSON::PP is not available in this runtime\n" if $_[1] eq 'JSON/PP.pm'; return } }
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Copy qw(copy);
 use File::Path qw(make_path);
-use JSON::PP ();
+use JSON::Tiny ();
 use I18N qw(bytesToString);
 use Globals;
 use Plugins;
@@ -30,12 +33,12 @@ sub write_settings {
 }
 for my $pair ([en => 'Save Service'], [pt => 'Serviço de Salvar'], [es => 'Servicio de Guardar']) {
 	open my $fh, '>:raw', "$dir/dictionaries/$pair->[0].json" or die $!;
-	print {$fh} JSON::PP->new->utf8->encode({option => $pair->[1], actor => 'Kafra Employee', fmt => 'Hello {0}', part => 'Poring'});
+	print {$fh} JSON::Tiny::encode_json({option => $pair->[1], actor => 'Kafra Employee', fmt => 'Hello {0}', part => 'Poring'});
 	close $fh;
 }
 for my $pair ([en => 'Cotton Shirt'], [pt => 'Camisa de Algodão'], [es => 'Camisa de Algodón']) {
 	open my $fh, '>:raw', "$dir/dictionaries/items-$pair->[0].json" or die $!;
-	print {$fh} JSON::PP->new->utf8->encode({2301 => $pair->[1]});
+	print {$fh} JSON::Tiny::encode_json({2301 => $pair->[1]});
 	close $fh;
 }
 $Globals::items_lut{2301} = 'original armor';
@@ -146,4 +149,5 @@ $Globals::items_lut{2301} = 'changed by another component';
 Plugins::unload('ROzaTranslator');
 is($Globals::items_lut{2301}, 'changed by another component', 'unload preserves a later external item-table change');
 ok(!Plugins::hasHook('bytesToString'), 'unloading removes the conversion hook');
+ok(!exists $INC{'JSON/PP.pm'}, 'the plugin never needed JSON::PP');
 done_testing();
