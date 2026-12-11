@@ -12,6 +12,7 @@ use Log qw(message warning);
 
 my $plugin_path = $Plugins::current_plugin_folder;
 my ($active_hooks, %strings, %original_items, %applied_items);
+my ($active_language, $dictionary_directory, %dictionaries);
 my $token_pattern = qr{\x1c([^\x1c]*(?:\x1c[^\x1c]*\x1c[^\x1c]*)*)\x1c};
 
 Plugins::register('ROzaTranslator', 'Translate Zero Americas localized strings.', \&unload);
@@ -27,10 +28,24 @@ sub read_json {
 	return eval { JSON::Tiny::decode_json(defined $bytes ? $bytes : '') };
 }
 
+# A dictionary, or undef and why: 'unreadable' when the file cannot be opened,
+# 'invalid' when it is not a JSON object.
+sub read_dictionary {
+	my ($file) = @_;
+	open my $fh, '<:raw', $file or return (undef, 'unreadable');
+	my $data = read_json($fh);
+	close $fh;
+	return (undef, 'invalid') unless ref($data) eq 'HASH';
+	return {map { $_ => $data->{$_} } grep { defined($data->{$_}) && !ref($data->{$_}) && length($data->{$_}) } keys %$data};
+}
+
 sub load {
 	Plugins::delHooks($active_hooks) if $active_hooks;
 	undef $active_hooks;
 	%strings = ();
+	%dictionaries = ();
+	undef $active_language;
+	undef $dictionary_directory;
 	restore_items();
 	return unless defined $config{master} && length $config{master};
 	my $master = $masterServers{$config{master}};
@@ -44,24 +59,19 @@ sub load {
 	}
 	my $dir = $options->{dictionary_directory} || 'dictionaries';
 	$dir = File::Spec->catdir($plugin_path, $dir) unless File::Spec->file_name_is_absolute($dir);
-	my $file = "$dir/$lang.json";
-	unless (open my $fh, '<:raw', $file) {
-		warning "[ROzaTranslator] Cannot read dictionary for $lang; leaving tokens unchanged.\n";
+	my ($dictionary, $problem) = read_dictionary("$dir/$lang.json");
+	unless ($dictionary) {
+		warning "[ROzaTranslator] ".($problem eq 'unreadable' ? 'Cannot read' : 'Invalid')." dictionary for $lang; leaving tokens unchanged.\n";
 		return;
-	} else {
-		my $data = read_json($fh);
-		close $fh;
-		unless (ref($data) eq 'HASH') {
-			warning "[ROzaTranslator] Invalid dictionary for $lang; leaving tokens unchanged.\n";
-			return;
-		}
-		%strings = map { $_ => $data->{$_} } grep { defined($data->{$_}) && !ref($data->{$_}) && length($data->{$_}) } keys %$data;
 	}
+	%strings = %$dictionary;
+	($active_language, $dictionary_directory) = ($lang, $dir);
 	load_items("$dir/items-$lang.json", $lang);
 	$active_hooks = Plugins::addHooks(
 		['actor_setName', \&set_name, undef],
 		['bytesToString', \&translate_bytes, undef],
 		['pre/npc_talk_responses', \&translate_responses, undef],
+		['ROzaTranslator/translate', \&translate_for, undef],
 	);
 	for my $list ($playersList, $npcsList, $monstersList) {
 		next unless $list;
@@ -155,20 +165,21 @@ sub read_options {
 }
 
 sub translate_text {
-	my ($text) = @_;
+	my ($text, $dictionary) = @_;
+	$dictionary ||= \%strings;
 	return $text unless defined($text) && index($text, "\x1c") >= 0;
-	$text =~ s/$token_pattern/translate_blob($1)/ge;
+	$text =~ s/$token_pattern/translate_blob($1, $dictionary)/ge;
 	return $text;
 }
 
 sub translate_blob {
-	my ($blob) = @_;
+	my ($blob, $dictionary) = @_;
 	my @parts = split /\x1d|\x{2194}/, $blob, -1;
 	my $key = shift @parts;
-	return "\x1c$blob\x1c" unless exists $strings{$key};
-	my $value = $strings{$key};
+	return "\x1c$blob\x1c" unless exists $dictionary->{$key};
+	my $value = $dictionary->{$key};
 	for my $i (0 .. $#parts) {
-		my $arg = translate_text($parts[$i]);
+		my $arg = translate_text($parts[$i], $dictionary);
 		$value =~ s/\{\Q$i\E\}/$arg/g;
 	}
 	return $value;
@@ -197,10 +208,32 @@ sub translate_responses {
 	}
 }
 
+# Other plugins can read a text in every language, whichever one the bot runs
+# in; the PoringPedia observer sends each name in all three. A dictionary other
+# than the active one is read the first time it is asked for.
+sub translate_for {
+	my (undef, $args) = @_;
+	return unless defined $args->{text} && ref($args->{languages}) eq 'ARRAY';
+	for my $lang (@{$args->{languages}}) {
+		next unless defined $lang && $lang =~ /\A(?:en|pt|es)\z/;
+		my $dictionary = dictionary_for($lang) or next;
+		$args->{translations}{$lang} = translate_text($args->{text}, $dictionary);
+	}
+}
+
+sub dictionary_for {
+	my ($lang) = @_;
+	return \%strings if defined $active_language && $lang eq $active_language;
+	return unless defined $dictionary_directory;
+	$dictionaries{$lang} = (read_dictionary("$dictionary_directory/$lang.json"))[0] unless exists $dictionaries{$lang};
+	return $dictionaries{$lang};
+}
+
 sub unload {
 	Plugins::delHooks($hooks) if $hooks;
 	Plugins::delHooks($active_hooks) if $active_hooks;
 	%strings = ();
+	%dictionaries = ();
 	restore_items();
 }
 

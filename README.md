@@ -240,6 +240,27 @@ It was tested in Zero Americas with an English Kafra conversation, including
 menu selection. Other player names, every NPC and all X-Kore modes have not
 been checked in a live session.
 
+## For other plugins: read a text in every language
+
+The bot translates into one language, but a plugin can ask for a text in all
+three through the `ROzaTranslator/translate` hook, whichever language the bot
+runs in:
+
+```perl
+my %translations;
+Plugins::callHook('ROzaTranslator/translate', {
+    text         => $decoded_text_with_tokens,   # already decoded, tokens intact
+    languages    => ['en', 'pt', 'es'],
+    translations => \%translations,              # filled: {en => ..., pt => ..., es => ...}
+});
+```
+
+A language whose dictionary is missing or invalid is left out, and a key the
+dictionary does not know stays a token in the answer. Only the active
+language's dictionary is loaded at startup; the others are read the first time
+they are asked for. The hook exists only while a dictionary is loaded for a
+Zero Americas server.
+
 ## Tests
 
 Point `OPENKORE_ROOT` at an OpenKore folder and run:
