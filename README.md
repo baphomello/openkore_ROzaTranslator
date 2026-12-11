@@ -37,19 +37,67 @@ git clone https://github.com/baphomello/openkore_ROzaTranslator.git plugins/ROza
 
 To update it later: `git -C plugins/ROzaTranslator pull`.
 
-## 2. Get the client's text files
+## 2. Extract the client's text files
 
-This is the only step you do by hand. Open the client's archives (`.grf`) with
-any GRF extraction tool and extract these two folders to a place of your
-choice:
+The text lives inside the client's `.grf` archive, in two folders:
 
 ```text
-data/i18n/sc/         every *.csv in it
-data/i18n/glossary/   every *.csv in it
+data\i18n\sc          every *.csv in it
+data\i18n\glossary    every *.csv in it
 ```
 
-After extracting, you have two folders with `.csv` files. This project does not
-include an extractor.
+Extract them with **GrfCL**, the command-line tool of
+[GRF Editor](https://github.com/Tokeiburu/GRFEditor) by Tokeiburu. It is a
+separate project, not distributed here:
+
+1. Download the latest `GRF.Editor.v*.zip` from the
+   [releases page](https://github.com/Tokeiburu/GRFEditor/releases/latest).
+   Inside it, `GrfCL.rar` holds the `GrfCL` folder. Open it with 7-Zip or
+   WinRAR. This was tested with GrfCL 1.0.2.1373, from GRF Editor v1.9.1.8.
+
+2. Open a normal **PowerShell** or **Command Prompt** window and run the block
+   below with your own paths. Do not run it hidden or with its output
+   redirected: GrfCL needs a real console and otherwise stops with
+   `Identificador inválido` / `The handle is invalid`.
+
+   ```powershell
+   $grfcl = 'C:\Tools\GrfCL\GrfCL.exe'
+   $grf   = 'C:\Games\ROZero\data.grf'
+   $out   = 'C:\extracted'
+
+   & $grfcl -open $grf -extractFiles 'data\i18n\sc' $out -extractFiles 'data\i18n\glossary' $out
+   ```
+
+   Or, in Command Prompt:
+
+   ```bat
+   "C:\Tools\GrfCL\GrfCL.exe" -open "C:\Games\ROZero\data.grf" -extractFiles "data\i18n\sc" "C:\extracted" -extractFiles "data\i18n\glossary" "C:\extracted"
+   ```
+
+3. Check the result. GrfCL keeps the path inside the archive, so you now have:
+
+   ```text
+   C:\extracted\data\i18n\sc\*.csv
+   C:\extracted\data\i18n\glossary\*.csv
+   ```
+
+   These are the two folders step 3 asks for.
+
+Things to know:
+
+- Paths inside the archive use backslashes and **must match the archive's
+  letter case**. A wrong path extracts nothing, creates no folder and prints no
+  error. If nothing appears, list what the archive has:
+
+  ```powershell
+  & $grfcl -open $grf -tree 'data\i18n' false all
+  ```
+
+  That prints the folders under `data\i18n`. Use the names it shows.
+- `-open` takes one archive. If the client has several `.grf` files, run the
+  command for each one that has these folders.
+- Do not add `-break` or `-breakOnExceptions true`, which the author's example
+  scripts use: they wait for a key press.
 
 ## 3. Generate the dictionaries
 
@@ -146,21 +194,32 @@ keep their earlier text until they are seen again or OpenKore restarts.
 
 ## Item names (optional)
 
-Item names use separate dictionaries, generated from the client's `System` item
-tables with a tool that exports the `grfctl items` JSON catalog format. The
-plugin does not bundle that tool or the data. With `grfctl` on `PATH`:
+Item names are not needed for the steps above. They use separate dictionaries,
+`items-en.json`, `items-pt.json` and `items-es.json`, which the plugin loads
+from the same `dictionaries` folder when they exist.
 
-```sh
-grfctl --client CLIENT_DIRECTORY items --version CLIENT_VERSION --locale en --table System/itemInfo_data.lub --table System/itemInfo_strings.lub --table System/iteminfo_enUS.lub --table System/iteminfo_f.lub > items-en-catalog.json
-perl plugins/ROzaTranslator/tools/roza-item-dictionary.pl --lang en --input items-en-catalog.json --output plugins/ROzaTranslator/dictionaries/items-en.json
+No public tool produces them yet. The client keeps its item tables in
+`System\*.lub` files inside the archive. GrfCL can extract those files, but
+nothing here decodes them. `tools/roza-item-dictionary.pl` turns an item
+catalog in this JSON format into a dictionary:
+
+```json
+{
+  "complete": true,
+  "entries": [
+    { "id": 501, "values": [ { "field": "Name", "locale": "en", "value": "Red Potion" } ] }
+  ]
+}
 ```
 
-Keep the export's UTF-8 bytes when you redirect it. For Portuguese use
-`--locale pt`, `iteminfo_ptBR.lub`, `--lang pt` and `items-pt.json`; for Spanish
-`--locale es`, `iteminfo_es419.lub`, `--lang es` and `items-es.json`. Like the
-text generator, it refuses to overwrite: delete the old `items-*.json` first.
-Reload the plugin afterwards. Items missing from the dictionary keep the name
-from OpenKore's own table.
+```sh
+perl plugins/ROzaTranslator/tools/roza-item-dictionary.pl --lang en --input items-catalog.json --output plugins/ROzaTranslator/dictionaries/items-en.json
+```
+
+`--lang` is `en`, `pt` or `es`, and a `Name` value is used when its `locale`
+matches. Like the text generator it refuses to overwrite, so delete the old
+`items-*.json` first, and reload the plugin afterwards. Items missing from the
+dictionary keep the name from OpenKore's own table.
 
 ## How it behaves
 
